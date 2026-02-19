@@ -2,8 +2,8 @@
 # FC: Fortran Compiler
 # FFLAGS: Fortran Flags (g=debug, Wall/Wextra=all warnings, fcheck=all runtime checks)
 FC = gfortran
-FFLAGS = -g -Wall -Wextra -fcheck=all -fbacktrace
-LDFLAGS =
+FFLAGS = -O3 -fopenmp -Wall -Wextra -fbacktrace
+LDFLAGS =-fopenmp
 
 # --- Directories ---
 # --- FIX: Point to the 'src' and 'app' subdirectories ---
@@ -13,7 +13,7 @@ BUILDDIR = build
 
 # --- Files ---
 # TARGET: The name of your final executable file
-TARGET = slope_reinforced_solver
+TARGET = slope_reinforced_solver_omp
 
 # Define Object Files Explicitly
 OBJS = $(BUILDDIR)/data_structure.o \

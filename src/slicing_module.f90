@@ -160,6 +160,121 @@ contains
         end do
         is_valid = .true.
     end subroutine create_slices
+    
+    subroutine create_slices_parallel(xc, yc, r, num_slices, slope_coords, all_soils, &
+                             all_soil_boundaries, water_coords, gamma_water, &
+                             surcharges, slices, is_valid, error_code)
+                             
+        real(DP), intent(in) :: xc, yc, r
+        integer, intent(in) :: num_slices
+        real(DP), intent(in), dimension(:,:) :: slope_coords, water_coords
+        type(soil_t), intent(in), dimension(:) :: all_soils
+        real(DP), intent(in), dimension(:,:,:) :: all_soil_boundaries
+        real(DP), intent(in) :: gamma_water
+        type(surcharge_t), intent(in), dimension(:), optional :: surcharges
+        ! Changed to INOUT because the thread has already allocated this
+        type(slice_t), dimension(:), intent(inout) :: slices 
+        logical, intent(out) :: is_valid
+        integer, intent(out), optional :: error_code
+
+        real(DP) :: x_entry, x_exit, total_width, slice_width
+        real(DP) :: x_right, x_left, x_mid
+        real(DP) :: y_top_left, y_top_right, y_bottom_left, y_bottom_right, y_mid_base
+        real(DP) :: h_avg, area, y_water, h_water
+        integer :: i, k, soil_id
+        real(DP) :: overlap_left, overlap_right, surcharge_weight
+        
+        is_valid = .false.
+        if (present(error_code)) error_code = 0 
+
+        call find_circle_ground_intersections(xc, yc, r, slope_coords, x_entry, x_exit, is_valid) 
+        if (.not. is_valid) then
+            if (present(error_code)) error_code = 1 
+            return
+        end if
+
+        ! REMOVED: if (allocated(slices)) deallocate(slices) 
+        ! REMOVED: allocate(slices(num_slices)) 
+
+        total_width = x_exit - x_entry  
+        slice_width = total_width / real(num_slices, DP) 
+
+       
+        do i = 1, num_slices
+            x_left = x_entry + real(i - 1, DP) * slice_width
+            x_right = x_left + slice_width
+            x_mid = (x_left + x_right) / 2.0_DP
+
+            if ((r**2 - (x_left - xc)**2) < 0.0_DP .or. &
+                (r**2 - (x_right - xc)**2) < 0.0_DP .or. &
+                (r**2 - (x_mid - xc)**2) < 0.0_DP) then
+                is_valid = .false.
+                if (present(error_code)) error_code = 1
+                return
+            end if
+            
+            y_top_left = linear_interpolation(slope_coords, x_left)
+            y_top_right = linear_interpolation(slope_coords, x_right)
+            y_bottom_left = yc - sqrt(r**2 - (x_left - xc)**2)
+            y_bottom_right = yc - sqrt(r**2 - (x_right - xc)**2)
+            y_mid_base = yc - sqrt(r**2 - (x_mid - xc)**2)
+
+            slices(i)%x_mid = x_mid
+            slices(i)%y_base = y_mid_base
+
+            if (y_bottom_left > y_top_left + 1.0E-3_DP .or. y_bottom_right > y_top_right + 1.0E-3_DP) then
+                 slices(i)%height = 0.0_DP; slices(i)%W = 0.0_DP; slices(i)%cohesion = 0.0_DP
+                 slices(i)%friction_ang_rad = 0.0_DP; slices(i)%base_ang_rad = 0.0_DP
+                 slices(i)%base_length = 0.0_DP; slices(i)%material_id = 0
+                 cycle 
+            end if
+
+            h_avg = ((y_top_left - y_bottom_left) + (y_top_right - y_bottom_right)) / 2.0_DP
+            if (h_avg < 0.0_DP) h_avg = 0.0_DP
+            slices(i)%height = h_avg
+            area = slice_width * h_avg
+
+            slices(i)%b = slice_width
+            slices(i)%base_length = sqrt((x_right - x_left)**2 + (y_bottom_right - y_bottom_left)**2)
+            slices(i)%base_ang_rad = atan2((y_bottom_right - y_bottom_left), (x_right - x_left))
+
+            call get_soil_at_point(x_mid, y_mid_base, all_soils, all_soil_boundaries, soil_id)
+            slices(i)%material_id = soil_id 
+
+            if (soil_id == 0) then
+                 if (present(error_code)) error_code = 2 
+                 is_valid = .false.
+                 return
+            end if
+
+            if (soil_id >= 1 .and. soil_id <= size(all_soils)) then
+                slices(i)%cohesion = all_soils(soil_id)%cohesion
+                slices(i)%friction_ang_rad = all_soils(soil_id)%friction_ang_rad
+                slices(i)%W = all_soils(soil_id)%gamma * area
+            else
+                slices(i)%cohesion = 0.0_DP; slices(i)%friction_ang_rad = 0.0_DP; slices(i)%W = 0.0_DP
+            end if
+
+            y_water = linear_interpolation(water_coords, x_mid)
+            h_water = y_water - y_mid_base
+            if (h_water < 0.0_DP) h_water = 0.0_DP
+            slices(i)%pore_pressure = h_water * gamma_water
+            
+            if (present(surcharges)) then
+                do k = 1, size(surcharges)
+                    overlap_left = max(x_left, surcharges(k)%x_start)
+                    overlap_right = min(x_right, surcharges(k)%x_end)
+                    if (overlap_right > overlap_left) then
+                        surcharge_weight = surcharges(k)%magnitude * (overlap_right - overlap_left)
+                        slices(i)%W = slices(i)%W + surcharge_weight
+                    end if
+                end do
+            end if
+            
+        end do
+
+        is_valid = .true.
+    end subroutine create_slices_parallel
 
     subroutine find_circle_ground_intersections(xc, yc, r, polyline, x_min, x_max, found)
         real(DP), intent(in) :: xc, yc, r

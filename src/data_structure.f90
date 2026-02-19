@@ -45,4 +45,9 @@ module data_structure
             real(DP) :: gamma, cohesion, friction_ang_rad 
         end type soil_t
         
+        type :: result_t
+            real(DP) :: xc, yc, r, fos
+            integer  :: status ! 0 = OK, 1 = Error
+        end type result_t
+        
     end module data_structure

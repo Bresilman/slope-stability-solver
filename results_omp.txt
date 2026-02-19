@@ -1,0 +1,11 @@
+======================================
+ Relatorio de Estabilidade de Taludes 
+======================================
+ 
+Fator de Seguranca Minimo (FoS):   0.8469
+ 
+Parametros do Circulo Critico:
+  Centro Xc:      10.5000
+  Centro Yc:      25.0000
+  Raio R:         15.0000
+======================================
